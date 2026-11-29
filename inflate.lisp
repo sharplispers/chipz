@@ -156,9 +156,18 @@ the input and the number of bytes written to the output."
                (declare (type huffman-decode-table table))
                (declare (type inflate-state state))
                (declare (optimize (speed 3)))
-               (ensure-bits (hdt-bits table) state)
-               (let ((bits (inflate-state-bits state)))
+               ;; Ask only for the bits the input still has: the code being
+               ;; decoded may be shorter than the table's longest one, as the
+               ;; end-of-block code at the very end of a stream often is.
+               (ensure-bits (min (hdt-bits table)
+                                 (+ (inflate-state-n-bits state)
+                                    (* 8 (- (inflate-state-input-end state)
+                                            (inflate-state-input-index state)))))
+                            state)
+               (let ((bits (inflate-state-bits state))
+                     (n-bits (inflate-state-n-bits state)))
                  (declare (type (unsigned-byte 32) bits))
+                 (declare (type (integer 0 32) n-bits))
                  (do ((counts (hdt-counts table))
                       (len 1 (1+ len))
                       (first 0 (probably-the-fixnum (ash first 1)))
@@ -166,6 +175,9 @@ the input and the number of bytes written to the output."
                      ((>= len +max-code-length+)
                       (error 'unassigned-huffman-code-error))
                    (declare (type (and fixnum (integer 0 *)) first code))
+                   ;; The code runs past the input: wait for more.
+                   (when (> len n-bits)
+                     (throw 'inflate-done nil))
                    ;; We would normally do this with READ-BITS, but DECODE-VALUE
                    ;; is a hotspot in profiles along with this would-be call to
                    ;; READ-BITS, so we inline it all here.
