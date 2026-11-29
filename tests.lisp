@@ -145,7 +145,28 @@
        (lambda (,all-ok ,var) (and (progn ,@body) ,all-ok))
        ,list-form :initial-value t)))
 
+(defun test/end-of-block-at-end-of-input ()
+  "A deflate stream whose end-of-block code is shorter than the longest code
+of its table and ends on the last input byte (issue #3) decompresses, in one
+call and fed one byte at a time."
+  (let* ((data (coerce #(161 16 164 216 206 26 13 97 172 65 152 52 116 77 19 10)
+                       '(simple-array (unsigned-byte 8) (*))))
+         (compressed (salza2:compress-data data 'salza2:deflate-compressor)))
+    (and (equalp data (decompress nil 'deflate compressed))
+         (let ((state (make-dstate 'deflate))
+               (output (make-array (length data) :element-type '(unsigned-byte 8)))
+               (out 0))
+           (dotimes (i (length compressed))
+             (multiple-value-bind (read written)
+                 (decompress output state compressed :input-start i :input-end (1+ i)
+                                                     :output-start out)
+               (declare (ignore read))
+               (setf out (+ out written))))
+           (and (= out (length data)) (equalp data output))))))
+
 (defun run-all-tests (&optional (test-files-dir *default-test-files-dir*))
+  (format t "; TEST/END-OF-BLOCK-AT-END-OF-INPUT~%")
+  (assert (test/end-of-block-at-end-of-input))
   (labels ((run-test (testfun format uncompressed-file)
              (let ((compressed (make-pathname :type (symbol-name format)
                                               :defaults uncompressed-file)))
