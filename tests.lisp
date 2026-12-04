@@ -123,6 +123,108 @@
             (setf (aref original i) (read-byte stream))))
         (not (mismatch output original))))))
 
+;;; A source that sends a gzip stream in two sync-flushed blocks, as a
+;;; server pushing events does, and pauses after the first.  The pause is
+;;; simulated: a read past the first block records that the reader would
+;;; have waited, then gets the second block.
+
+#+chipz-system:gray-streams
+(progn
+  (defparameter *paced-blocks*
+    (list
+     ;; gzip of "data: one" LF LF, then Z_SYNC_FLUSH
+     (coerce '(31 139 8 0 0 0 0 0 2 19 74 73 44 73 180 82 200 207 75 229 226
+               2 0 0 0 255 255)
+             '(vector (unsigned-byte 8)))
+     ;; "data: two" LF LF, then Z_FINISH
+     (coerce '(75 1 51 75 202 243 185 184 0 162 13 74 63 22 0 0 0)
+             '(vector (unsigned-byte 8)))))
+
+  (defparameter *paced-text*
+    (format nil "data: one~%~%data: two~%~%"))
+
+  (defclass paced-source (#.chipz::*binary-input-stream-class*)
+    ((octets :initform (first *paced-blocks*) :accessor paced-octets)
+     (index :initform 0 :accessor paced-index)
+     (pending :initform (rest *paced-blocks*) :accessor paced-pending)
+     (waited :initform nil :accessor paced-waited)))
+
+  (defmethod stream-element-type ((stream paced-source))
+    '(unsigned-byte 8))
+
+  (defun release-next-block (stream)
+    (setf (paced-octets stream)
+          (concatenate '(vector (unsigned-byte 8))
+                       (paced-octets stream) (pop (paced-pending stream)))))
+
+  (defmethod #.chipz::*stream-read-byte-function* ((stream paced-source))
+    (when (and (= (paced-index stream) (length (paced-octets stream)))
+               (paced-pending stream))
+      (setf (paced-waited stream) t)
+      (release-next-block stream))
+    (if (< (paced-index stream) (length (paced-octets stream)))
+        (prog1 (aref (paced-octets stream) (paced-index stream))
+          (incf (paced-index stream)))
+        :eof))
+
+  ;; The same source with LISTEN, as sockets and pipes have.
+  (defclass listening-paced-source (paced-source) ())
+
+  (defmethod #.chipz::*stream-listen-function* ((stream listening-paced-source))
+    (< (paced-index stream) (length (paced-octets stream))))
+
+  (defun octets-string (octets)
+    (map 'string #'code-char octets))
+
+  (defun read-rest (stream)
+    (octets-string (loop for byte = (read-byte stream nil nil)
+                         while byte collect byte)))
+
+  (defun test/stream-first-block-read-byte ()
+    "The first event decodes with READ-BYTE before the source pauses."
+    (let* ((source (make-instance 'listening-paced-source))
+           (zstream (make-decompressing-stream 'gzip source))
+           (first (octets-string (loop repeat 11 collect (read-byte zstream)))))
+      (and (string= first (subseq *paced-text* 0 11))
+           (not (paced-waited source))
+           (string= (read-rest zstream) (subseq *paced-text* 11))
+           (paced-waited source))))
+
+  (defun test/stream-first-block-read-sequence ()
+    "Same with READ-SEQUENCE of the first event's length."
+    (let* ((source (make-instance 'listening-paced-source))
+           (zstream (make-decompressing-stream 'gzip source))
+           (buffer (make-array 11 :element-type '(unsigned-byte 8))))
+      (and (= 11 (read-sequence buffer zstream))
+           (string= (octets-string buffer) (subseq *paced-text* 0 11))
+           (not (paced-waited source))
+           (string= (read-rest zstream) (subseq *paced-text* 11)))))
+
+  (defun test/stream-listen ()
+    "LISTEN on the decompressing stream is true while decoded octets are
+there and false when the source has nothing ready, without waiting."
+    (let* ((source (make-instance 'listening-paced-source))
+           (zstream (make-decompressing-stream 'gzip source)))
+      (and (listen zstream)
+           (progn (loop repeat 11 do (read-byte zstream)) t)
+           (not (listen zstream))
+           (not (paced-waited source))
+           (progn (release-next-block source) (listen zstream))
+           (string= (read-rest zstream) (subseq *paced-text* 11)))))
+
+  (defun test/stream-source-without-listen ()
+    "A Gray stream with no LISTEN method is read with READ-SEQUENCE, as
+before: the whole text decodes."
+    (let* ((source (make-instance 'paced-source))
+           (zstream (make-decompressing-stream 'gzip source)))
+      (string= (read-rest zstream) *paced-text*))))
+
+(defparameter *stream-tests*
+  (list #+chipz-system:gray-streams 'test/stream-first-block-read-byte
+        #+chipz-system:gray-streams 'test/stream-first-block-read-sequence
+        #+chipz-system:gray-streams 'test/stream-listen
+        #+chipz-system:gray-streams 'test/stream-source-without-listen))
+
 (defparameter *default-test-files-dir*
    (make-pathname
      :directory (append (pathname-directory *LOAD-TRUENAME*) '("test-files"))
@@ -161,11 +263,18 @@
                      (format t "; FAILED (~4$ seconds) ~A~%" secs result))
                    result)))))
     (let* ((uncompressed (make-pathname :name :wild :type "uncompressed"
-                                        :defaults test-files-dir)))
-      (dolist/every (testfun *test-functions*)
-        (dolist/every (format *formats*)
-          (dolist/every (file (directory uncompressed))
-            (run-test testfun format file)))))))
+                                        :defaults test-files-dir))
+           (stream-tests-ok
+             (dolist/every (testfun *stream-tests*)
+               (format t "; ~A~%" (symbol-name testfun))
+               (let ((result (funcall testfun)))
+                 (format t "; ~:[FAILED~;PASSED~]~%" result)
+                 result))))
+      (and (dolist/every (testfun *test-functions*)
+             (dolist/every (format *formats*)
+               (dolist/every (file (directory uncompressed))
+                 (run-test testfun format file))))
+           stream-tests-ok))))
 
 (defun run-salza2 (compressor-class input-file output-file)
   (with-open-file (in-stream input-file :element-type '(unsigned-byte 8))
