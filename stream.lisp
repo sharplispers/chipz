@@ -175,6 +175,9 @@
     (loop initially (maybe-done)
           do (refill-stream-output-buffer stream)
              (maybe-done)
+             ;; Stop at the end of the compressed data, even if octets follow.
+             (when (dstate-done (dstate stream))
+               (return :eof))
              (unless (input-available-p stream)
                (refill-stream-input-buffer stream))
              ;; If we didn't refill, then we must be all done.
@@ -201,6 +204,8 @@
                     (setf start (copy-existing-output stream seq
                                                       start end)))
      while (< start end)
+     ;; Stop at the end of the compressed data, even if octets follow.
+     until (dstate-done (dstate stream))
      do (unless (input-available-p stream)
           (refill-stream-input-buffer stream))
        ;; If we didn't refill, then we must be all done.
