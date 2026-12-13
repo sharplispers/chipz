@@ -36,7 +36,12 @@
   ;; header for wrapped data, or NIL if raw deflate data
   (header nil)
   ;; format of the compressed data that we're reading
-  (data-format 'deflate :type (member deflate zlib gzip)))
+  (data-format 'deflate :type (member deflate zlib gzip))
+  ;; octets written by earlier calls, modulo 2^32 (gzip's ISIZE)
+  (total-out 0 :type (unsigned-byte 32))
+  ;; octets written by earlier calls, up to the window size: how far back
+  ;; a match may reach
+  (history 0 :type (integer 0 32768)))
 
 (defun make-inflate-state (format)
   "Return a INFLATE-STATE structure suitable for uncompressing data in

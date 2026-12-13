@@ -191,119 +191,128 @@
                 (- (ash (1+ (aref limit (1- i))) 1)
                    (aref base i))))))
 
+(defun bzip2-rand-mask (state)
+  "BZ_RAND_UPD_MASK, then BZ_RAND_MASK: 1 where a randomized block flips the
+next BWT output byte, else 0."
+  (declare (type bzip2-state state))
+  (when (zerop (bzip2-state-rntogo state))
+    (setf (bzip2-state-rntogo state) (aref +bzip2-rnums+ (bzip2-state-rntpos state))
+          (bzip2-state-rntpos state) (mod (1+ (bzip2-state-rntpos state)) 512)))
+  (decf (bzip2-state-rntogo state))
+  (if (= (bzip2-state-rntogo state) 1) 1 0))
+
 (defun undo-rle-obuf-to-output (state)
   (declare (optimize speed))
-  (cond
-    ((bzip2-state-block-randomized-p state)
-     (error 'bzip2-randomized-blocks-unimplemented))
-    (t
-     (let ((calculated-block-crc (bzip2-state-calculated-block-crc state))
-           (out-ch (bzip2-state-out-ch state))
-           (out-len (bzip2-state-out-len state))
-           (n-blocks-used (bzip2-state-n-blocks-used state))
-           (k0 (bzip2-state-k0 state))
-           (k1 0)
-           (tt (bzip2-state-tt state))
-           (t-position (bzip2-state-t-position state))
-           (nblockpp (1+ (bzip2-state-nblock state)))
-           (output (bzip2-state-output state))
-           (index (bzip2-state-output-index state))
-           (end (bzip2-state-output-end state)))
-       (declare (type (unsigned-byte 32) calculated-block-crc))
-       (declare (type (integer 0 260) out-len))
-       (declare (type (unsigned-byte 8) k0 k1))
-       (declare (type (integer 0 900001) n-blocks-used nblockpp))
-       (declare (type (unsigned-byte 32) t-position))
-       (macrolet ((get-fast ()
-                    `(prog2
-                         (setf t-position (aref tt t-position))
-                         (logand t-position #xff)
-                       (setf t-position (ash t-position -8)))))
-         (tagbody
-          START
-            ;; "try to finish existing run"
-            (when (zerop out-len)
-              (go GRAB-MORE))
-            (loop
-               (when (= index end)
-                 (go FINISH))
-               (when (= out-len 1)
-                 (go LEN-EQUAL-ONE))
-               (setf (aref output index) out-ch)
-               (setf calculated-block-crc
-                     (logand #xffffffff
-                             (logxor (ash calculated-block-crc 8)
-                                     (aref +bzip2-crc32-table+
-                                           (logxor (ash calculated-block-crc -24) out-ch)))))
-               (decf out-len)
-               (incf index))
-          LEN-EQUAL-ONE
-            (when (= index end)
-              (setf out-len 1)
-              (go FINISH))
-            (setf (aref output index) out-ch)
-            (setf calculated-block-crc
-                  (logand #xffffffff
-                          (logxor (ash calculated-block-crc 8)
-                                  (aref +bzip2-crc32-table+
-                                        (logxor (ash calculated-block-crc -24) out-ch)))))
-            (incf index)
-          GRAB-MORE
-            ;; "Only caused by corrupt data stream?"
-            (when (> n-blocks-used nblockpp)
-              (return-from undo-rle-obuf-to-output t))
-            (when (= n-blocks-used nblockpp)
-              (setf out-len 0)
-              (go FINISH))
-            (setf out-ch k0)
-               
-            (setf k1 (get-fast))
-            (incf n-blocks-used)
-            (unless (= k1 k0)
-              (setf k0 k1)
-              (go LEN-EQUAL-ONE))
-            (when (= n-blocks-used nblockpp)
-              (go LEN-EQUAL-ONE))
+  (let ((randomized (bzip2-state-block-randomized-p state))
+        (calculated-block-crc (bzip2-state-calculated-block-crc state))
+        (out-ch (bzip2-state-out-ch state))
+        (out-len (bzip2-state-out-len state))
+        (n-blocks-used (bzip2-state-n-blocks-used state))
+        (k0 (bzip2-state-k0 state))
+        (k1 0)
+        (tt (bzip2-state-tt state))
+        (t-position (bzip2-state-t-position state))
+        (nblockpp (1+ (bzip2-state-nblock state)))
+        (output (bzip2-state-output state))
+        (index (bzip2-state-output-index state))
+        (end (bzip2-state-output-end state)))
+    (declare (type (unsigned-byte 32) calculated-block-crc))
+    (declare (type (integer 0 260) out-len))
+    (declare (type (unsigned-byte 8) k0 k1))
+    (declare (type (integer 0 900001) n-blocks-used nblockpp))
+    (declare (type (unsigned-byte 32) t-position))
+    ;; decompress.c's BZ_GET_FAST; a randomized block also XORs in
+    ;; BZ_RAND_MASK (unRLE_obuf_to_output_FAST).
+    (macrolet ((get-fast ()
+                 `(let ((ch (prog2
+                                (setf t-position (aref tt t-position))
+                                (logand t-position #xff)
+                              (setf t-position (ash t-position -8)))))
+                    (declare (type (unsigned-byte 8) ch))
+                    (if randomized
+                        (logxor ch (bzip2-rand-mask state))
+                        ch))))
+      (tagbody
+        START
+        ;; "try to finish existing run"
+        (when (zerop out-len)
+          (go GRAB-MORE))
+        (loop
+          (when (= index end)
+            (go FINISH))
+          (when (= out-len 1)
+            (go LEN-EQUAL-ONE))
+          (setf (aref output index) out-ch)
+          (setf calculated-block-crc
+                (logand #xffffffff
+                        (logxor (ash calculated-block-crc 8)
+                                (aref +bzip2-crc32-table+
+                                      (logxor (ash calculated-block-crc -24) out-ch)))))
+          (decf out-len)
+          (incf index))
+        LEN-EQUAL-ONE
+        (when (= index end)
+          (setf out-len 1)
+          (go FINISH))
+        (setf (aref output index) out-ch)
+        (setf calculated-block-crc
+              (logand #xffffffff
+                      (logxor (ash calculated-block-crc 8)
+                              (aref +bzip2-crc32-table+
+                                    (logxor (ash calculated-block-crc -24) out-ch)))))
+        (incf index)
+        GRAB-MORE
+        ;; "Only caused by corrupt data stream?"
+        (when (> n-blocks-used nblockpp)
+          (return-from undo-rle-obuf-to-output t))
+        (when (= n-blocks-used nblockpp)
+          (setf out-len 0)
+          (go FINISH))
+        (setf out-ch k0)
 
-            (setf out-len 2)
-            (setf k1 (get-fast))
-            (incf n-blocks-used)
-            (when (= n-blocks-used nblockpp)
-              (go CONTINUE))
-            (unless (= k1 k0)
-              (setf k0 k1)
-              (go CONTINUE))
+        (setf k1 (get-fast))
+        (incf n-blocks-used)
+        (unless (= k1 k0)
+          (setf k0 k1)
+          (go LEN-EQUAL-ONE))
+        (when (= n-blocks-used nblockpp)
+          (go LEN-EQUAL-ONE))
 
-            (setf out-len 3)
-            (setf k1 (get-fast))
-            (incf n-blocks-used)
-            (when (= n-blocks-used nblockpp)
-              (go CONTINUE))
-            (unless (= k1 k0)
-              (setf k0 k1)
-              (go CONTINUE))
+        (setf out-len 2)
+        (setf k1 (get-fast))
+        (incf n-blocks-used)
+        (when (= n-blocks-used nblockpp)
+          (go CONTINUE))
+        (unless (= k1 k0)
+          (setf k0 k1)
+          (go CONTINUE))
 
-            (setf k1 (get-fast))
-            (incf n-blocks-used)
-            (setf out-len (+ k1 4))
-            (setf k0 (get-fast))
-            (incf n-blocks-used)
-          CONTINUE
-            (go START)
-          FINISH)
-       
-            #+nil
-            (incf (bzip2-state-total-out state)
-                  (- index (bzip2-state-output-index state) ))
-            ;; Restore cached values.
-            (setf (bzip2-state-calculated-block-crc state) calculated-block-crc
-                  (bzip2-state-out-ch state) out-ch
-                  (bzip2-state-out-len state) out-len
-                  (bzip2-state-n-blocks-used state) n-blocks-used
-                  (bzip2-state-k0 state) k0
-                  (bzip2-state-t-position state) t-position
-                  (bzip2-state-output-index state) index)
-          nil)))))
+        (setf out-len 3)
+        (setf k1 (get-fast))
+        (incf n-blocks-used)
+        (when (= n-blocks-used nblockpp)
+          (go CONTINUE))
+        (unless (= k1 k0)
+          (setf k0 k1)
+          (go CONTINUE))
+
+        (setf k1 (get-fast))
+        (incf n-blocks-used)
+        (setf out-len (+ k1 4))
+        (setf k0 (get-fast))
+        (incf n-blocks-used)
+        CONTINUE
+        (go START)
+        FINISH)
+      ;; Restore cached values.
+      (setf (bzip2-state-calculated-block-crc state) calculated-block-crc
+            (bzip2-state-out-ch state) out-ch
+            (bzip2-state-out-len state) out-len
+            (bzip2-state-n-blocks-used state) n-blocks-used
+            (bzip2-state-k0 state) k0
+            (bzip2-state-t-position state) t-position
+            (bzip2-state-output-index state) index)
+      nil)))
 
 ;;; decompress.c has various logic relating to whether the user has
 ;;; chosen "small" decompression, which uses less memory.  We're just
@@ -507,14 +516,21 @@
                       (when (>= (incf (bzip2-state-j state))
                                 (bzip2-state-n-groups state))
                         (error 'invalid-bzip2-data)))
-                 finally 
-              (setf (aref (bzip2-state-selector-mtf state)
-                          (bzip2-state-i state))
-                    (bzip2-state-j state)))
-               (if (< (incf (bzip2-state-i state))
-                      (bzip2-state-n-selectors state))
-                   (transition-to bzip2-selector3a)
-                   (transition-to bzip2-selector-undo-mtf-values)))
+                 finally
+                    ;; decompress.c (1.0.8): read every selector, keep the first
+                    ;; BZ_MAX_SELECTORS.
+                    (when (< (bzip2-state-i state) +bz-max-selectors+)
+                      (setf (aref (bzip2-state-selector-mtf state)
+                                  (bzip2-state-i state))
+                            (bzip2-state-j state))))
+               (cond
+                 ((< (incf (bzip2-state-i state))
+                     (bzip2-state-n-selectors state))
+                  (transition-to bzip2-selector3a))
+                 (t
+                  (setf (bzip2-state-n-selectors state)
+                        (min (bzip2-state-n-selectors state) +bz-max-selectors+))
+                  (transition-to bzip2-selector-undo-mtf-values))))
 
              (bzip2-selector-undo-mtf-values (state)
                (declare (type bzip2-state state))
@@ -542,8 +558,11 @@
                (declare (type bzip2-state state))
                (cond
                  ((< (bzip2-state-j state) (bzip2-state-n-groups state))
-                  (setf (bzip2-state-curr state) (ensure-and-read-bits 5 state)
-                        (bzip2-state-i state) 0)
+                  (let ((curr (ensure-and-read-bits 5 state)))
+                    (unless (<= 1 curr 20)
+                      (error 'invalid-bzip2-data))
+                    (setf (bzip2-state-curr state) curr
+                          (bzip2-state-i state) 0))
                   (transition-to bzip2-coding-tables-alpha-loop))
                  (t
                   (transition-to bzip2-create-huffman-decode-tables))))
@@ -569,10 +588,14 @@
 
              (bzip2-coding-tables-alpha-loop2 (state)
                (declare (type bzip2-state state))
-               (let ((uc (ensure-and-read-bits 1 state)))
-                 (if (zerop uc)
-                     (incf (bzip2-state-curr state))
-                     (decf (bzip2-state-curr state)))
+               (let* ((uc (ensure-and-read-bits 1 state))
+                      (curr (if (zerop uc)
+                                (1+ (bzip2-state-curr state))
+                                (1- (bzip2-state-curr state)))))
+                 ;; decompress.c: "if (curr < 1 || curr > 20) RETURN(BZ_DATA_ERROR)".
+                 (unless (<= 1 curr 20)
+                   (error 'invalid-bzip2-data))
+                 (setf (bzip2-state-curr state) curr)
                  (transition-to bzip2-coding-tables-alpha-loop)))
 
              (bzip2-create-huffman-decode-tables (state)
@@ -646,13 +669,14 @@
 
              (bzip2-get-mtf-value2 (state)
                (declare (type bzip2-state state))
-               (when (> (bzip2-state-zn state) 20)
-                 (error 'invalid-bzip2-data))
                (cond
                  ((<= (bzip2-state-zvec state)
                       (aref (bzip2-state-g-limit state)
                             (bzip2-state-zn state)))
                   (transition-to bzip2-get-mtf-value-done))
+                 ;; decompress.c: "if (zn > 20 /* the longest code */) RETURN(BZ_DATA_ERROR)".
+                 ((>= (bzip2-state-zn state) 20)
+                  (error 'invalid-bzip2-data))
                  (t
                   (incf (bzip2-state-zn state))
                   (transition-to bzip2-get-mtf-value3))))
@@ -695,6 +719,9 @@
              (bzip2-decode-rle-sequence (state)
                (declare (type bzip2-state state))
                (let ((next-sym (bzip2-state-lval state)))
+                 ;; decompress.c: "if (N >= 2*1024*1024) RETURN(BZ_DATA_ERROR)".
+                 (when (>= (bzip2-state-N state) (* 2 1024 1024))
+                   (error 'invalid-bzip2-data))
                  (cond
                    ((= next-sym +bz-runa+)
                     (incf (bzip2-state-es state) (bzip2-state-N state)))
@@ -817,17 +844,18 @@
                     (setf (bzip2-state-t-position state)
                           (ash (aref tt (bzip2-state-original-pointer state)) -8))
                     (setf (bzip2-state-n-blocks-used state) 0)
-                    (cond
-                      ((bzip2-state-block-randomized-p state)
-                       (error 'bzip2-randomized-blocks-unimplemented))
-                      (t
-                       ;; BZIP2-STATE-T-POSITION was sometimes set to
-                       ;; a value outside its declared domain. Now
-                       ;; TEMP is used to store this value instead.
-                       (let ((temp (aref tt (bzip2-state-t-position state))))
-                         (setf (bzip2-state-k0 state) (logand #xff temp)
-                               (bzip2-state-t-position state) (ash temp -8)))
-                       (incf (bzip2-state-n-blocks-used state))))
+                    (let ((temp (aref tt (bzip2-state-t-position state))))
+                      ;; BZ_GET_FAST(s->k0), then BZ_RAND_INIT_MASK and BZ_RAND_MASK
+                      ;; for a randomized block (decompress.c).  TEMP holds what
+                      ;; BZIP2-STATE-T-POSITION's declared type could not.
+                      (setf (bzip2-state-k0 state) (logand #xff temp)
+                            (bzip2-state-t-position state) (ash temp -8))
+                      (incf (bzip2-state-n-blocks-used state))
+                      (when (bzip2-state-block-randomized-p state)
+                        (setf (bzip2-state-rntogo state) 0
+                              (bzip2-state-rntpos state) 0)
+                        (setf (bzip2-state-k0 state)
+                              (logxor (bzip2-state-k0 state) (bzip2-rand-mask state)))))
                     ;; We're not 'returning' anything here, we're just
                     ;; forcing this call to be in tail position.
                     (return (transition-to bzip2-output)))))
@@ -846,7 +874,7 @@
                    (setf calculated (logand #xffffffff (lognot calculated)))
                    (setf (bzip2-state-calculated-block-crc state) calculated)
                    (unless (= calculated stored)
-                     (error 'checksum-mismatch
+                     (error 'invalid-checksum-error
                             :stored stored
                             :computed calculated
                             :kind :crc32))
@@ -929,7 +957,7 @@
                                        byte)))
                  (unless (= (bzip2-state-stored-combined-crc state)
                             (bzip2-state-calculated-combined-crc state))
-                   (error 'checksum-mismatch
+                   (error 'invalid-checksum-error
                           :stored (bzip2-state-stored-combined-crc state)
                           :computed (bzip2-state-calculated-combined-crc state)
                           :kind :crc32))

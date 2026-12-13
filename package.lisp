@@ -36,4 +36,6 @@
            #:reserved-block-type-error
            #:invalid-stored-block-length-error
            #:bzip2-error
-           #:invalid-bzip2-data))
+           #:invalid-bzip2-data
+           #:bzip2-small-decompression-unimplemented
+           #:distance-too-far-back-error))
