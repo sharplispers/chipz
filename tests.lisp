@@ -208,8 +208,8 @@
                                (princ x stream)(princ " " stream)))
                            " >" (namestring output-file)))
   #+miser
-  (uiop:run-program (list* executable args)
-                    :output output-file :if-output-exists :supersede)
+  (miser-sys:run-program (list* executable args)
+                         :output output-file :if-output-exists :supersede)
   #-(or lispworks sbcl openmcl cmu clisp ecl clasp miser)
   (error "run-external is not supported for this lisp implementation"))
 
