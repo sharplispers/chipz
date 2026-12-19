@@ -188,7 +188,73 @@
        (lambda (,all-ok ,var) (and (progn ,@body) ,all-ok))
        ,list-form :initial-value t)))
 
+(defun test/end-of-block-at-end-of-input ()
+  "A deflate stream whose end-of-block code is shorter than the longest code
+of its table and ends on the last input byte (issue #3) decompresses, in one
+call and fed one byte at a time."
+  (let* ((data (coerce #(161 16 164 216 206 26 13 97 172 65 152 52 116 77 19 10)
+                       '(simple-array (unsigned-byte 8) (*))))
+         (compressed (salza2:compress-data data 'salza2:deflate-compressor)))
+    (and (equalp data (decompress nil 'deflate compressed))
+         (let ((state (make-dstate 'deflate))
+               (output (make-array (length data) :element-type '(unsigned-byte 8)))
+               (out 0))
+           (dotimes (i (length compressed))
+             (multiple-value-bind (read written)
+                 (decompress output state compressed :input-start i :input-end (1+ i)
+                                                     :output-start out)
+               (declare (ignore read))
+               (setf out (+ out written))))
+           (and (= out (length data)) (equalp data output))))))
+
+(defun test/dynamic-table-at-end-of-input ()
+  "A deflate stream that is one short dynamic block, so that its code length
+table ends within the last input bytes, decompresses (to no data), in one
+call and fed one byte at a time."
+  (let ((compressed (coerce #(#x0d #xc0 #x01 #x09 #x00 #x00 #x00 #x80
+                              #xa0 #xad #xfe #x3f #x51 #x06)
+                            '(simple-array (unsigned-byte 8) (*)))))
+    (and (zerop (length (decompress nil 'deflate compressed)))
+         (let ((state (make-dstate 'deflate))
+               (output (make-array 1 :element-type '(unsigned-byte 8)))
+               (out 0))
+           (dotimes (i (length compressed))
+             (multiple-value-bind (read written)
+                 (decompress output state compressed :input-start i :input-end (1+ i))
+               (declare (ignore read))
+               (setf out (+ out written))))
+           (and (zerop out) (finish-dstate state))))))
+
+;;; A code that is not in the Huffman table must signal an error while input
+;;; remains; waiting for more input here made the stream read forever.
+#+chipz-gray-streams
+(defun test/gray-stream-unassigned-code (test-files-dir)
+  (let ((pathname (make-pathname :name "unassigned-code" :type "zlib"
+                                 :defaults test-files-dir)))
+    (ensure-directories-exist pathname)
+    (with-open-file (out pathname :direction :output
+                                  :element-type '(unsigned-byte 8)
+                                  :if-exists :supersede)
+      (write-sequence #(#x78 #xda #x04 #x04 #x00 #x00 #x52 #x00 #x52) out))
+    (unwind-protect
+         (with-open-file (in pathname :direction :input
+                                      :element-type '(unsigned-byte 8))
+           (handler-case
+               (let ((zstream (make-decompressing-stream 'zlib in)))
+                 (read-byte zstream nil :eof)
+                 nil)
+             (inflate-error () t)))
+      (delete-file pathname))))
+
 (defun run-all-tests (&optional (test-files-dir *default-test-files-dir*))
+  (format t "; TEST/END-OF-BLOCK-AT-END-OF-INPUT~%")
+  (assert (test/end-of-block-at-end-of-input))
+  (format t "; TEST/DYNAMIC-TABLE-AT-END-OF-INPUT~%")
+  (assert (test/dynamic-table-at-end-of-input))
+  #+chipz-gray-streams
+  (format t "; TEST/GRAY-STREAM-UNASSIGNED-CODE~%")
+  #+chipz-gray-streams
+  (assert (test/gray-stream-unassigned-code test-files-dir))
   (labels ((run-test (testfun format uncompressed-file)
              (let ((compressed (make-pathname :type (symbol-name format)
                                               :defaults uncompressed-file)))
