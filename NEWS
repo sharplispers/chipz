@@ -58,8 +58,8 @@ Gray streams, formerly CHIPZ-SYSTEM:GRAY-STREAMS, is now the keyword
 
 Decompressing streams are now supported on ECL (thanks to Daniel
 Kochmański), Genera (thanks to lisp-m on Github), Clasp (thanks to
-Karsten Poeck), CL-Amiga (thanks to Manfred Bergmann), and Miser (thanks
-to Nikolai Matiushev).
+Karsten Poeck), CL-Amiga (thanks to Manfred Bergmann), and Miser and ABCL
+(thanks to Nikolai Matiushev).
 
 DECOMPRESS now accepts a list of octets as input when it is given a
 format.  This is meant for convenience, not for efficiency.

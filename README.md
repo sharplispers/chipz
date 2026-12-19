@@ -199,7 +199,7 @@ use, like that of `make-inflate-state`, is deprecated.
 Chipz includes support for creating Gray streams to wrap streams containing
 compressed data and read the uncompressed data from those streams. SBCL,
 Allegro, Lispworks, CMUCL, Clozure CL (formerly OpenMCL), CLISP, ECL, Clasp,
-Genera, CL-Amiga, and Miser are supported at this time.
+Genera, CL-Amiga, Miser, and ABCL are supported at this time.
 
 > **make-decompressing-stream** *format* *stream* => *decompressing-stream*
 
