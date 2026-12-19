@@ -9,6 +9,10 @@ forever when other data follows the end of the compressed data.  They
 now stop at the end of the compressed data.  (Thanks to Nikolai
 Matiushev.)
 
+Valid deflate data is no longer rejected with PREMATURE-END-OF-STREAM
+when its last codes are shorter than the longest code in their Huffman
+table.  (Thanks to Nikolai Matiushev.)
+
 Bzip2 data that uses only two Huffman tables, as is common for very
 small files, no longer signals INVALID-BZIP2-DATA.
 
@@ -38,6 +42,12 @@ INVALID-CHECKSUM-ERROR.  (Thanks to Nikolai Matiushev.)
 
 ** improvements
 
+Decompressing streams no longer wait for a full input buffer when reading
+from a pipe, a socket or another stream that supports LISTEN.  Data is
+decompressed as it arrives.  Reading from such streams is somewhat
+slower; reading from regular files is not affected.  (Thanks to Nikolai
+Matiushev.)
+
 The uncompressed size stored in gzip data is now checked;
 INVALID-CHECKSUM-ERROR is signaled if it is wrong.  Gzip headers with a
 compression method other than deflate signal INVALID-GZIP-HEADER-ERROR.
@@ -60,6 +70,9 @@ Decompressing streams are now supported on ECL (thanks to Daniel
 Kochmański), Genera (thanks to lisp-m on Github), Clasp (thanks to
 Karsten Poeck), CL-Amiga (thanks to Manfred Bergmann), and Miser and ABCL
 (thanks to Nikolai Matiushev).
+
+LISTEN now works on decompressing streams.  (Thanks to Nikolai
+Matiushev.)
 
 DECOMPRESS now accepts a list of octets as input when it is given a
 format.  This is meant for convenience, not for efficiency.
