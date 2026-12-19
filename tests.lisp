@@ -106,6 +106,48 @@
         (read-sequence original stream)
         (not (mismatch output original))))))
 
+;;; Octets after the end of the compressed data must not hang a read:
+;;; READ-SEQUENCE and READ-BYTE stop at the end of the data.
+#+chipz-system:gray-streams
+(defun test/gray-stream-trailing-data (format compressed-pathname original-pathname)
+  (let ((trailing-pathname (make-pathname :type "trailing"
+                                          :defaults compressed-pathname)))
+    (with-open-file (in compressed-pathname :direction :input
+                                            :element-type '(unsigned-byte 8))
+      (with-open-file (out trailing-pathname :direction :output
+                                             :element-type '(unsigned-byte 8)
+                                             :if-exists :supersede)
+        (let ((compressed (make-array (file-length in)
+                                      :element-type '(unsigned-byte 8))))
+          (read-sequence compressed in)
+          (write-sequence compressed out)
+          (write-sequence (make-array 8 :element-type '(unsigned-byte 8)
+                                        :initial-element 42)
+                          out))))
+    (unwind-protect
+         (with-open-file (stream original-pathname :direction :input
+                                 :element-type '(unsigned-byte 8))
+           (let* ((original (make-array (file-length stream)
+                                        :element-type '(unsigned-byte 8)))
+                  (output (make-array (+ (length original) 10)
+                                      :element-type '(unsigned-byte 8))))
+             (read-sequence original stream)
+             (and (with-open-file (compressed-stream trailing-pathname
+                                                     :direction :input
+                                                     :element-type '(unsigned-byte 8))
+                    (let* ((zstream (make-decompressing-stream format compressed-stream))
+                           (n (read-sequence output zstream)))
+                      (and (= n (length original))
+                           (not (mismatch output original :end1 n)))))
+                  (with-open-file (compressed-stream trailing-pathname
+                                                     :direction :input
+                                                     :element-type '(unsigned-byte 8))
+                    (let ((zstream (make-decompressing-stream format compressed-stream)))
+                      (not (mismatch (loop for byte = (read-byte zstream nil nil)
+                                           while byte collect byte)
+                                     original)))))))
+      (delete-file trailing-pathname))))
+
 #+chipz-system:gray-streams
 (defun test/gray-stream-read-byte (format compressed-pathname original-pathname)
   (with-open-file (compressed-stream compressed-pathname :direction :input
@@ -134,7 +176,8 @@
         'test/whole-file-cons
         'test/incremental-file
         #+chipz-system:gray-streams 'test/gray-stream-read-sequence
-        #+chipz-system:gray-streams 'test/gray-stream-read-byte))
+        #+chipz-system:gray-streams 'test/gray-stream-read-byte
+        #+chipz-system:gray-streams 'test/gray-stream-trailing-data))
 
 (defparameter *formats*
   '(gzip zlib deflate bzip2))
