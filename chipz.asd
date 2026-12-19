@@ -1,6 +1,6 @@
 ; -*- mode: lisp -*-
 
-#+(or sbcl lispworks openmcl cmu allegro clisp ecl genera clasp cl-amiga miser)
+#+(or sbcl lispworks openmcl cmu allegro clisp ecl genera clasp cl-amiga miser abcl)
 (pushnew :chipz-gray-streams *features*)
 
 (defsystem "chipz"
