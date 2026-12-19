@@ -59,6 +59,12 @@ the input and the number of bytes written to the output."
       (funcall (dstate-update-checksum state)
                (dstate-checksum state) output output-start
                (inflate-state-output-index state)))
+    (setf (inflate-state-total-out state)
+          (ldb (byte 32 0) (+ (inflate-state-total-out state)
+                              (- (inflate-state-output-index state) output-start))))
+    (setf (inflate-state-history state)
+          (min 32768 (+ (inflate-state-history state)
+                        (- (inflate-state-output-index state) output-start))))
     (values (- (inflate-state-input-index state) input-start)
             (- (inflate-state-output-index state) output-start))))
 
@@ -253,7 +259,7 @@ the input and the number of bytes written to the output."
 
              (uncompressed-block-checksum (state)
                (let ((nlen (ensure-and-read-bits 16 state)))
-                 (unless (zerop (logand (inflate-state-length state) nlen))
+                 (unless (= nlen (logxor (inflate-state-length state) #xffff))
                    ;; Apparently Adobe's PDF generator(s) get this wrong, so let the
                    ;; user continue on if they choose to do so.
                    (cerror "Use the invalid stored block length."
@@ -376,9 +382,14 @@ the input and the number of bytes written to the output."
                (let* ((bits (n-distance-extra-bits (inflate-state-distance state)))
                       (distance-extra (if (zerop bits)
                                           0
-                                          (ensure-and-read-bits bits state))))
-                 (setf (inflate-state-distance state)
-                       (+ (distance-base (inflate-state-distance state)) distance-extra))
+                                          (ensure-and-read-bits bits state)))
+                      (distance (+ (distance-base (inflate-state-distance state)) distance-extra)))
+                 ;; zlib: "invalid distance too far back".
+                 (when (> distance (+ (inflate-state-history state)
+                                      (- (inflate-state-output-index state)
+                                         (inflate-state-output-start state))))
+                   (error 'distance-too-far-back-error :distance distance))
+                 (setf (inflate-state-distance state) distance)
                  (transition-to copy-match)))
 
              (copy-match (state)
@@ -442,6 +453,8 @@ the input and the number of bytes written to the output."
              (gzip-cm (state)
                (declare (type inflate-state state))
                (let ((cm-byte (ensure-and-read-bits 8 state)))
+                 (unless (= cm-byte +gzip-deflate-method+)
+                   (error 'invalid-gzip-header-error))
                  (setf (inflate-state-header state)
                        (make-instance 'gzip-header :compression-method cm-byte))
                  (transition-to gzip-flags)))
@@ -475,9 +488,17 @@ the input and the number of bytes written to the output."
                (let ((flags (flags (inflate-state-header state))))
                  (cond
                    ((logbitp +gzip-flag-extra+ flags)
-                    (error "gzip extra field not supported yet"))
+                    ;; XLEN, then that many octets of extra field, skipped.
+                    (setf (inflate-state-length state) (ensure-and-read-bits 16 state))
+                    (transition-to gzip-extra))
                    (t
                     (transition-to gzip-fname)))))
+             (gzip-extra (state)
+               (declare (type inflate-state state))
+               (loop until (zerop (inflate-state-length state))
+                     do (ensure-and-read-bits 8 state)
+                        (decf (inflate-state-length state)))
+               (transition-to gzip-fname))
 
              (gzip-fname (state)
                (declare (type inflate-state state))
@@ -541,8 +562,16 @@ the input and the number of bytes written to the output."
 
              (gzip-isize (state)
                (declare (type inflate-state state))
-               (let ((isize (ensure-and-read-bits 32 state)))
-                 (declare (ignore isize))
+               (let ((isize (ensure-and-read-bits 32 state))
+                     (size (ldb (byte 32 0)
+                                (+ (inflate-state-total-out state)
+                                   (- (inflate-state-output-index state)
+                                      (inflate-state-output-start state))))))
+                 (unless (= isize size)
+                   (error 'invalid-checksum-error
+                          :stored isize
+                          :computed size
+                          :kind :isize))
                  (setf (inflate-state-done state) t)
                  (transition-to done)))
 

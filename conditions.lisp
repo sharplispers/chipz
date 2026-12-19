@@ -113,6 +113,14 @@ last code\"."))
              (format stream "Illegal distance code: ~d" (illegal-code condition))))
   (:documentation "Signaled when the illegal distance codes 30 or 31 are used."))
 
+(define-condition distance-too-far-back-error (inflate-error)
+  ((distance :initarg :distance :reader distance-too-far-back-distance))
+  (:report (lambda (condition stream)
+             (format stream "Distance ~d reaches back before the start of the data"
+                     (distance-too-far-back-distance condition))))
+  (:documentation "Signaled when a match's distance is larger than the
+number of octets decompressed so far."))
+
 
 ;;; Errors related to bzip2
 
@@ -123,4 +131,14 @@ decompressing BZIP2-related formats."))
 
 (define-condition invalid-bzip2-data (bzip2-error)
   ()
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (format stream "Invalid bzip2 data")))
   (:documentation "Signaled when invalid bzip2 data is found."))
+
+(define-condition bzip2-small-decompression-unimplemented (bzip2-error)
+  ()
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (format stream "Small-memory bzip2 decompression is not supported")))
+  (:documentation "Signaled when a state asks for small-memory decompression."))
