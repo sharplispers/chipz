@@ -4,9 +4,6 @@
   (:export #:gray-streams))
 (cl:in-package :chipz-system)
 
-(defclass txt-file (doc-file) ((type :initform "txt")))
-(defclass css-file (doc-file) ((type :initform "css")))
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
   #+(or sbcl lispworks openmcl cmu allegro clisp ecl genera clasp cl-amiga miser)
   (pushnew 'chipz-system:gray-streams cl:*features*))
@@ -17,15 +14,11 @@
   :maintainer "Nathan Froyd <froydnj@gmail.com>"
   :description "A library for decompressing deflate, zlib, and gzip data"
   :license "BSD style"
-  :components ((:static-file "NEWS")
+  :components ((:static-file "README.md")
+               (:static-file "NEWS")
                (:static-file "LICENSE")
                (:static-file "TODO")
                (:file "package")
-               (:module "doc"
-                        :components
-                        ((:html-file "index")
-                         (:txt-file "chipz-doc")
-                         (:css-file "style")))
                (:file "constants" :depends-on ("package"))
                (:file "types-and-tables" :depends-on ("constants"))
                (:file "crc32" :depends-on ("types-and-tables"))

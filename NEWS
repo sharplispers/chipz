@@ -48,6 +48,8 @@ INVALID-STORED-BLOCK-LENGTH-ERROR may be signaled for data that was
 previously accepted.  The CONTINUE restart can be used to decompress such
 data anyway.  (Thanks to Nikolai Matiushev.)
 
+The documentation has moved to README.md.
+
 ** new features
 
 Decompressing streams are now supported on ECL (thanks to Daniel
