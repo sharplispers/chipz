@@ -71,19 +71,23 @@
      #+(or genera abcl) 'gray-streams:stream-read-sequence)
 
   ;; CL:LISTEN on a Gray stream calls this generic.  NIL where the
-  ;; implementation has none: DECOMPRESSING-STREAM then keeps the
+  ;; implementation is not listed: DECOMPRESSING-STREAM then keeps the
   ;; implementation's default LISTEN.
   (defvar *stream-listen-function*
-     #+lispworks 'stream:stream-listen
-     #+sbcl 'sb-gray:stream-listen
-     #+openmcl 'gray:stream-listen
-     #+cmu 'ext:stream-listen
-     #+allegro 'excl:stream-listen
-     #+clisp 'gray:stream-listen
-     #+ecl 'gray:stream-listen
-     #+clasp 'gray:stream-listen
-     #+cl-amiga (find-symbol "STREAM-LISTEN" "GRAY")
-     #+genera 'gray-streams:stream-listen)
+    #+lispworks 'stream:stream-listen
+    #+sbcl 'sb-gray:stream-listen
+    #+openmcl 'gray:stream-listen
+    #+cmu 'ext:stream-listen
+    #+allegro 'excl:stream-listen
+    #+clisp 'gray:stream-listen
+    #+ecl 'gray:stream-listen
+    #+clasp 'gray:stream-listen
+    #+cl-amiga (find-symbol "STREAM-LISTEN" "GRAY")
+    #+miser 'miser-gray:stream-listen
+    #+(or genera abcl) 'gray-streams:stream-listen
+    #-(or lispworks sbcl openmcl cmu allegro clisp ecl clasp cl-amiga miser
+          genera abcl)
+    nil)
 ) ; EVAL-WHEN
 
 ;;; READ-SEQUENCE
@@ -168,20 +172,20 @@
        t))
 
 (defun listen-supported-p (stream)
-  "True unless STREAM is a Gray stream with no LISTEN method, where
-CL:LISTEN would signal an error."
+  "True unless STREAM is a Gray stream on which LISTEN signals an error:
+one with no LISTEN method, or with only a default method that does not
+work on a binary stream."
   (or (not (typep stream *binary-input-stream-class*))
-      (null *stream-listen-function*)
-      (and (compute-applicable-methods (fdefinition *stream-listen-function*)
-                                       (list stream))
-           t)))
+      ;; The value is used so that the call is not optimized away.
+      (handler-case (or (listen stream) t)
+        (error () nil))))
 
 (defun read-ready-input (stream buffer)
   "Fill BUFFER from STREAM with what it can supply without waiting for
 more than the first octet: wait for one octet (or the end of STREAM),
 then take more only while LISTEN is true.  A regular file, or a Gray
-stream with no LISTEN method, is read with READ-SEQUENCE as before.
-Return the number of octets read, 0 at the end of STREAM."
+stream on which LISTEN does not work, is read with READ-SEQUENCE as
+before.  Return the number of octets read, 0 at the end of STREAM."
   (cond ((or (regular-file-stream-p stream)
              (not (listen-supported-p stream)))
          (read-sequence buffer stream))

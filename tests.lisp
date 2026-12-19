@@ -170,7 +170,7 @@
 ;;; simulated: a read past the first block records that the reader would
 ;;; have waited, then gets the second block.
 
-#+chipz-system:gray-streams
+#+chipz-gray-streams
 (progn
   (defparameter *paced-blocks*
     (list
@@ -211,9 +211,18 @@
 
   ;; The same source with LISTEN, as sockets and pipes have.
   (defclass listening-paced-source (paced-source) ())
+  (defclass broken-listen-source (paced-source) ())
 
-  (defmethod #.chipz::*stream-listen-function* ((stream listening-paced-source))
-    (< (paced-index stream) (length (paced-octets stream))))
+  (macrolet ((define-listen (class &body body)
+               (when chipz::*stream-listen-function*
+                 `(defmethod ,chipz::*stream-listen-function* ((stream ,class))
+                    ,@body))))
+    (define-listen listening-paced-source
+        (< (paced-index stream) (length (paced-octets stream))))
+    ;; A source whose LISTEN signals an error, as the default method of
+    ;; some implementations does on a binary stream.
+    (define-listen broken-listen-source
+        (error "LISTEN does not work on ~S" stream)))
 
   (defun octets-string (octets)
     (map 'string #'code-char octets))
@@ -255,17 +264,25 @@ there and false when the source has nothing ready, without waiting."
            (string= (read-rest zstream) (subseq *paced-text* 11)))))
 
   (defun test/stream-source-without-listen ()
-    "A Gray stream with no LISTEN method is read with READ-SEQUENCE, as
-before: the whole text decodes."
-    (let* ((source (make-instance 'paced-source))
-           (zstream (make-decompressing-stream 'gzip source)))
-      (string= (read-rest zstream) *paced-text*))))
+    "A Gray stream on which LISTEN does not work is read with
+READ-SEQUENCE, as before: the whole text decodes."
+    (flet ((decodes (class)
+             (let* ((source (make-instance class))
+                    (zstream (make-decompressing-stream 'gzip source)))
+               (string= (read-rest zstream) *paced-text*))))
+      (and (decodes 'paced-source)
+           (decodes 'broken-listen-source)))))
 
 (defparameter *stream-tests*
-  (list #+chipz-system:gray-streams 'test/stream-first-block-read-byte
-        #+chipz-system:gray-streams 'test/stream-first-block-read-sequence
-        #+chipz-system:gray-streams 'test/stream-listen
-        #+chipz-system:gray-streams 'test/stream-source-without-listen))
+  (append
+   ;; These need a LISTEN method on the source.
+   #+chipz-gray-streams
+   (when chipz::*stream-listen-function*
+     (list 'test/stream-first-block-read-byte
+           'test/stream-first-block-read-sequence
+           'test/stream-listen))
+   #+chipz-gray-streams
+   (list 'test/stream-source-without-listen)))
 
 (defparameter *default-test-files-dir*
    (make-pathname
