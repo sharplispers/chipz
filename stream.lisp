@@ -3,7 +3,7 @@
 (in-package :chipz)
 
 (eval-when (:compile-toplevel :load-toplevel)
-  #-chipz-system:gray-streams
+  #-chipz-gray-streams
   (error "gray streams are not supported in this lisp implementation"))
 
 ;;; portability definitions

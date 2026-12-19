@@ -50,6 +50,10 @@ data anyway.  (Thanks to Nikolai Matiushev.)
 
 The documentation has moved to README.md.
 
+The CHIPZ-SYSTEM package is gone.  The feature that indicates support for
+Gray streams, formerly CHIPZ-SYSTEM:GRAY-STREAMS, is now the keyword
+:CHIPZ-GRAY-STREAMS.
+
 ** new features
 
 Decompressing streams are now supported on ECL (thanks to Daniel

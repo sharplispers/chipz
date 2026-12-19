@@ -1,14 +1,9 @@
 ; -*- mode: lisp -*-
-(cl:defpackage :chipz-system
-  (:use :cl :asdf)
-  (:export #:gray-streams))
-(cl:in-package :chipz-system)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  #+(or sbcl lispworks openmcl cmu allegro clisp ecl genera clasp cl-amiga miser)
-  (pushnew 'chipz-system:gray-streams cl:*features*))
+#+(or sbcl lispworks openmcl cmu allegro clisp ecl genera clasp cl-amiga miser)
+(pushnew :chipz-gray-streams *features*)
 
-(asdf:defsystem :chipz
+(defsystem "chipz"
   :version "0.8"
   :author "Nathan Froyd <froydnj@gmail.com>"
   :maintainer "Nathan Froyd <froydnj@gmail.com>"
@@ -34,8 +29,7 @@
                (:file "bzip2" :depends-on ("dstate" "constants"))
                (:file "decompress" :depends-on ("inflate-state"
                                                 "inflate" "bzip2"))
-               #+chipz-system:gray-streams
-               (:file "stream" :depends-on ("inflate-state" "inflate"))
-
-               #-chipz-system:gray-streams
-               (:file "stream-fallback" :depends-on ("package"))))
+               (:file "stream" :depends-on ("inflate-state" "inflate")
+                               :if-feature :chipz-gray-streams)
+               (:file "stream-fallback" :depends-on ("package")
+                                        :if-feature (:not :chipz-gray-streams))))

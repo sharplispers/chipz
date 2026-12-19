@@ -91,7 +91,7 @@
                (not (mismatch output original :end1 output-index
                               :end2 output-index)))))))
 
-#+chipz-system:gray-streams
+#+chipz-gray-streams
 (defun test/gray-stream-read-sequence (format compressed-pathname original-pathname)
   (with-open-file (compressed-stream compressed-pathname :direction :input
                                      :element-type '(unsigned-byte 8))
@@ -108,7 +108,7 @@
 
 ;;; Octets after the end of the compressed data must not hang a read:
 ;;; READ-SEQUENCE and READ-BYTE stop at the end of the data.
-#+chipz-system:gray-streams
+#+chipz-gray-streams
 (defun test/gray-stream-trailing-data (format compressed-pathname original-pathname)
   (let ((trailing-pathname (make-pathname :type "trailing"
                                           :defaults compressed-pathname)))
@@ -148,7 +148,7 @@
                                      original)))))))
       (delete-file trailing-pathname))))
 
-#+chipz-system:gray-streams
+#+chipz-gray-streams
 (defun test/gray-stream-read-byte (format compressed-pathname original-pathname)
   (with-open-file (compressed-stream compressed-pathname :direction :input
                                      :element-type '(unsigned-byte 8))
@@ -175,9 +175,9 @@
   (list 'test/whole-file
         'test/whole-file-cons
         'test/incremental-file
-        #+chipz-system:gray-streams 'test/gray-stream-read-sequence
-        #+chipz-system:gray-streams 'test/gray-stream-read-byte
-        #+chipz-system:gray-streams 'test/gray-stream-trailing-data))
+        #+chipz-gray-streams 'test/gray-stream-read-sequence
+        #+chipz-gray-streams 'test/gray-stream-read-byte
+        #+chipz-gray-streams 'test/gray-stream-trailing-data))
 
 (defparameter *formats*
   '(gzip zlib deflate bzip2))
