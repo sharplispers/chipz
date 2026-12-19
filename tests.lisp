@@ -207,9 +207,34 @@ call and fed one byte at a time."
                (setf out (+ out written))))
            (and (= out (length data)) (equalp data output))))))
 
+;;; A code that is not in the Huffman table must signal an error while input
+;;; remains; waiting for more input here made the stream read forever.
+#+chipz-gray-streams
+(defun test/gray-stream-unassigned-code (test-files-dir)
+  (let ((pathname (make-pathname :name "unassigned-code" :type "zlib"
+                                 :defaults test-files-dir)))
+    (ensure-directories-exist pathname)
+    (with-open-file (out pathname :direction :output
+                                  :element-type '(unsigned-byte 8)
+                                  :if-exists :supersede)
+      (write-sequence #(#x78 #xda #x04 #x04 #x00 #x00 #x52 #x00 #x52) out))
+    (unwind-protect
+         (with-open-file (in pathname :direction :input
+                                      :element-type '(unsigned-byte 8))
+           (handler-case
+               (let ((zstream (make-decompressing-stream 'zlib in)))
+                 (read-byte zstream nil :eof)
+                 nil)
+             (inflate-error () t)))
+      (delete-file pathname))))
+
 (defun run-all-tests (&optional (test-files-dir *default-test-files-dir*))
   (format t "; TEST/END-OF-BLOCK-AT-END-OF-INPUT~%")
   (assert (test/end-of-block-at-end-of-input))
+  #+chipz-gray-streams
+  (format t "; TEST/GRAY-STREAM-UNASSIGNED-CODE~%")
+  #+chipz-gray-streams
+  (assert (test/gray-stream-unassigned-code test-files-dir))
   (labels ((run-test (testfun format uncompressed-file)
              (let ((compressed (make-pathname :type (symbol-name format)
                                               :defaults uncompressed-file)))

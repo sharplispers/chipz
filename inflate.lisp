@@ -181,9 +181,13 @@ the input and the number of bytes written to the output."
                      ((>= len +max-code-length+)
                       (error 'unassigned-huffman-code-error))
                    (declare (type (and fixnum (integer 0 *)) first code))
-                   ;; The code runs past the input: wait for more.
+                   ;; The code runs past the bits we have. With fewer bits than the
+                   ;; table's longest code the input has run out: wait for more.
+                   ;; Otherwise no code of the table starts like this.
                    (when (> len n-bits)
-                     (throw 'inflate-done nil))
+                     (if (< n-bits (hdt-bits table))
+                         (throw 'inflate-done nil)
+                         (error 'unassigned-huffman-code-error)))
                    ;; We would normally do this with READ-BITS, but DECODE-VALUE
                    ;; is a hotspot in profiles along with this would-be call to
                    ;; READ-BITS, so we inline it all here.
