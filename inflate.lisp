@@ -202,29 +202,45 @@ the input and the number of bytes written to the output."
                (declare (type inflate-state state))
                (loop with lengths = (inflate-state-code-lengths state)
                      while (< (inflate-state-n-values-read state) n-values)
-                     do (ensure-bits (+ (hdt-bits decoder) 7) state)
-                        (let ((value (decode-value decoder state)))
-                          (cond
-                            ((< value 16)
-                             (setf (aref lengths (inflate-state-n-values-read state)) value)
-                             (incf (inflate-state-n-values-read state)))
-                            (t
-                             (let ((len 0) (sym 0))
-                               (cond
-                                 ((= value 16)
-                                  (when (zerop (inflate-state-n-values-read state))
-                                    (error 'code-lengths-start-with-repetition-error))
-                                  (setf sym (aref lengths (1- (inflate-state-n-values-read state))))
-                                  (setf len (+ 3 (read-bits 2 state))))
-                                 ((= value 17)
-                                  (setf len (+ 3 (read-bits 3 state))))
-                                 ((= value 18)
-                                  (setf len (+ 11 (read-bits 7 state)))))
-                               (when (< n-values (+ (inflate-state-n-values-read state) len))
-                                 (error 'code-lengths-bounds-error))
-                               (fill lengths sym :start (inflate-state-n-values-read state)
-                                     :end (+ (inflate-state-n-values-read state) len))
-                               (incf (inflate-state-n-values-read state) len)))))
+                     ;; A code and its extra bits, or what the input still has when
+                     ;; that is less: the table may end on the last input bytes.
+                     do (ensure-bits (min (+ (hdt-bits decoder) 7)
+                                          (+ (inflate-state-n-bits state)
+                                             (* 8 (- (inflate-state-input-end state)
+                                                     (inflate-state-input-index state)))))
+                                     state)
+                        (let* ((bits (inflate-state-bits state))
+                               (n-bits (inflate-state-n-bits state))
+                               (value (decode-value decoder state)))
+                          (flet ((extra-bits (n)
+                                   ;; The extra bits run past the input: put the
+                                   ;; code back and wait for more.
+                                   (when (< (inflate-state-n-bits state) n)
+                                     (setf (inflate-state-bits state) bits
+                                           (inflate-state-n-bits state) n-bits)
+                                     (throw 'inflate-done nil))
+                                   (read-bits n state)))
+                            (cond
+                              ((< value 16)
+                               (setf (aref lengths (inflate-state-n-values-read state)) value)
+                               (incf (inflate-state-n-values-read state)))
+                              (t
+                               (let ((len 0) (sym 0))
+                                 (cond
+                                   ((= value 16)
+                                    (when (zerop (inflate-state-n-values-read state))
+                                      (error 'code-lengths-start-with-repetition-error))
+                                    (setf sym (aref lengths (1- (inflate-state-n-values-read state))))
+                                    (setf len (+ 3 (extra-bits 2))))
+                                   ((= value 17)
+                                    (setf len (+ 3 (extra-bits 3))))
+                                   ((= value 18)
+                                    (setf len (+ 11 (extra-bits 7)))))
+                                 (when (< n-values (+ (inflate-state-n-values-read state) len))
+                                   (error 'code-lengths-bounds-error))
+                                 (fill lengths sym :start (inflate-state-n-values-read state)
+                                                   :end (+ (inflate-state-n-values-read state) len))
+                                 (incf (inflate-state-n-values-read state) len))))))
                      finally (assert (= n-values (inflate-state-n-values-read state)))))
 
              ;; Basic starter functions.
