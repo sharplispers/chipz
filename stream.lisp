@@ -69,6 +69,25 @@
      #+cl-amiga 'gray:stream-read-sequence
      #+miser 'miser-gray:stream-read-sequence
      #+(or genera abcl) 'gray-streams:stream-read-sequence)
+
+  ;; CL:LISTEN on a Gray stream calls this generic.  NIL where the
+  ;; implementation is not listed: DECOMPRESSING-STREAM then keeps the
+  ;; implementation's default LISTEN.
+  (defvar *stream-listen-function*
+    #+lispworks 'stream:stream-listen
+    #+sbcl 'sb-gray:stream-listen
+    #+openmcl 'gray:stream-listen
+    #+cmu 'ext:stream-listen
+    #+allegro 'excl:stream-listen
+    #+clisp 'gray:stream-listen
+    #+ecl 'gray:stream-listen
+    #+clasp 'gray:stream-listen
+    #+cl-amiga (find-symbol "STREAM-LISTEN" "GRAY")
+    #+miser 'miser-gray:stream-listen
+    #+(or genera abcl) 'gray-streams:stream-listen
+    #-(or lispworks sbcl openmcl cmu allegro clisp ecl clasp cl-amiga miser
+          genera abcl)
+    nil)
 ) ; EVAL-WHEN
 
 ;;; READ-SEQUENCE
@@ -140,11 +159,56 @@
 (defun input-available-p (stream)
   (/= (input-buffer-index stream) (input-buffer-n-bytes stream)))
 
+;;; Reading what the source has ready.  A decompressing stream over a
+;;; pipe or a socket must not wait for a full input buffer: a sender
+;;; that flushes one compressed block and then pauses (a server pushing
+;;; events) would hold back the data it already sent until the next
+;;; block, or the end of the stream, filled the buffer.
+
+(defun regular-file-stream-p (stream)
+  "True when STREAM reads a regular file, which never blocks."
+  (and (typep stream 'file-stream)
+       (ignore-errors (file-length stream))
+       t))
+
+(defun listen-supported-p (stream)
+  "True unless STREAM is a Gray stream on which LISTEN signals an error:
+one with no LISTEN method, or with only a default method that does not
+work on a binary stream."
+  (or (not (typep stream *binary-input-stream-class*))
+      ;; The value is used so that the call is not optimized away.
+      (handler-case (or (listen stream) t)
+        (error () nil))))
+
+(defun read-ready-input (stream buffer)
+  "Fill BUFFER from STREAM with what it can supply without waiting for
+more than the first octet: wait for one octet (or the end of STREAM),
+then take more only while LISTEN is true.  A regular file, or a Gray
+stream on which LISTEN does not work, is read with READ-SEQUENCE as
+before.  Return the number of octets read, 0 at the end of STREAM."
+  (cond ((or (regular-file-stream-p stream)
+             (not (listen-supported-p stream)))
+         (read-sequence buffer stream))
+        (t
+         (let ((byte (read-byte stream nil nil))
+               (end (length buffer))
+               (index 0))
+           (when byte
+             (setf (aref buffer index) byte)
+             (incf index)
+             (loop while (and (< index end) (listen stream))
+                   do (let ((byte (read-byte stream nil nil)))
+                        (unless byte
+                          (loop-finish))
+                        (setf (aref buffer index) byte)
+                        (incf index))))
+           index))))
+
 (defun refill-stream-input-buffer (stream)
   (with-slots (input-buffer wrapped-stream
                             input-buffer-index input-buffer-n-bytes)
       stream
-    (let ((n-bytes-read (read-sequence input-buffer wrapped-stream)))
+    (let ((n-bytes-read (read-ready-input wrapped-stream input-buffer)))
       (setf input-buffer-index 0 input-buffer-n-bytes n-bytes-read)
       #+nil
       (format *trace-output* "index: ~D | n-bytes ~D~%"
@@ -235,3 +299,32 @@
 
 (defmethod #.*stream-read-byte-function* ((stream decompressing-stream))
   (read-and-decompress-byte stream))
+
+;;; LISTEN
+
+(defun decode-ready-input (stream)
+  "Decode input that is there without waiting into the empty output
+buffer: what is left in the input buffer, else what the wrapped stream
+has ready.  Return false when there is none or it made no progress."
+  (unless (input-available-p stream)
+    (unless (and (listen-supported-p (wrapped-stream stream))
+                 (listen (wrapped-stream stream)))
+      (return-from decode-ready-input nil))
+    (refill-stream-input-buffer stream)
+    (unless (input-available-p stream)
+      (return-from decode-ready-input nil)))
+  (let ((index (input-buffer-index stream)))
+    (refill-stream-output-buffer stream)
+    (or (output-available-p stream)
+        (/= index (input-buffer-index stream)))))
+
+(defun listen-decompressing-stream (stream)
+  (loop
+    (cond ((output-available-p stream) (return t))
+          ((not (decode-ready-input stream)) (return nil)))))
+
+(macrolet ((define-stream-listen ()
+             (when *stream-listen-function*
+               `(defmethod ,*stream-listen-function* ((stream decompressing-stream))
+                  (listen-decompressing-stream stream)))))
+  (define-stream-listen))
