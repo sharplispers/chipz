@@ -206,8 +206,9 @@ deprecated.")
 
 (:p ${package} " includes support for creating Gray streams to wrap
 streams containing compressed data and read the uncompressed data from
-those streams.  SBCL, Allegro, Lispworks, CMUCL, and OpenMCL are
-supported at this time.")
+those streams.  SBCL, Allegro, Lispworks, CMUCL, Clozure CL (formerly
+OpenMCL), CLISP, ECL, Clasp, Genera, CL-Amiga, and Miser are supported at
+this time.")
 
 (:describe :function (chipz::make-decompressing-stream decompressing-stream))
 
@@ -217,6 +218,10 @@ from " 'stream' " in " 'format' ".  That is, " `read-byte` " and "
 return portions of the decompressed data as requested.  " 'format' " is
 as in the " ((:a href "#one-shot") "one-shot decompression
 methods") ".")
+
+(:p "Reading stops at the end of the compressed data, even if other data
+follows it in " 'stream' ".  Since " 'stream' " is read in blocks, some
+of that other data may already have been consumed from it.")
 
 (:h2 "Conditions")
 
@@ -243,7 +248,8 @@ the integrity of the uncompressed data; this error is signaled when the
 stored checksum is found to be inconsistent with the checksum computed
 by " ${package} ".  It indicates that the compressed data has probably
 been corrupted in some fashion (or there is an error in " ${package}
-").")
+").  It is also signaled when the uncompressed size stored in gzip data
+is wrong.")
 
 (:describe :condition premature-end-of-stream)
 
@@ -262,7 +268,8 @@ of this type.")
 
 (:describe :condition invalid-gzip-header-error)
 
-(:p "This error is signaled when an invalid gzip header is read.")
+(:p "This error is signaled when an invalid gzip header is read,
+including one whose compression method is not deflate.")
 
 (:describe :condition reserved-block-type-error)
 
@@ -273,7 +280,13 @@ not be found in the wild.")
 (:describe :condition invalid-stored-block-length-error)
 
 (:p "This error is signaled when the length of a deflate stored
-block is found to be invalid.")
+block is found to be invalid.  Some programs are known to write such
+blocks; the " `continue` " restart uses the stored length anyway.")
+
+(:describe :condition distance-too-far-back-error)
+
+(:p "This error is signaled when deflate data refers to data before the
+start of the decompressed data.")
 
 (:describe :condition bzip2-error)
 
@@ -284,3 +297,9 @@ this type.")
 
 (:p "This error is signaled when the compressed bzip2 data is found to
 be corrupt in some way that prevents further decompression.")
+
+(:describe :condition bzip2-small-decompression-unimplemented)
+
+(:p "This error is reserved for bzip2's small-memory decompression mode,
+which " ${package} " does not implement.  There is currently no public
+way to request that mode.")

@@ -1,5 +1,74 @@
 hey emacs, show me an -*- mode: outline -*-
 
+* Changes since version 0.8
+
+** bug fixes
+
+READ-BYTE and READ-SEQUENCE on a decompressing stream no longer loop
+forever when other data follows the end of the compressed data.  They
+now stop at the end of the compressed data.  (Thanks to Nikolai
+Matiushev.)
+
+Bzip2 data that uses only two Huffman tables, as is common for very
+small files, no longer signals INVALID-BZIP2-DATA.
+
+Bzip2 blocks of exactly 900000 bytes no longer cause a type error.
+(Thanks to Sebastian Melzer.)
+
+Bzip2 decompression now works on implementations that do not eliminate
+tail calls, such as Clozure CL.  (Thanks to Sebastian Melzer.)
+
+Deflate data with code lengths that repeat across the boundary between
+the literal/length and distance codes is now decompressed correctly.
+(Thanks to Sebastian Melzer.)
+
+Decompression now resumes correctly when the input runs out in the middle
+of the length of a stored deflate block.  (Thanks to Sebastian Melzer.)
+
+Invalid bzip2 headers now signal INVALID-BZIP2-DATA, rather than
+complaining about an unknown condition.  (Thanks to Sébastien Villemot.)
+
+Invalid Huffman codes and code lengths in deflate data are now detected
+and signal errors of type INFLATE-ERROR.  (Thanks to Sebastian Melzer.)
+
+Damaged bzip2, gzip and deflate data now signals a DECOMPRESSION-ERROR
+in many more cases that used to signal a TYPE-ERROR or a SIMPLE-ERROR, or
+that went unnoticed.  In particular, bzip2 checksum errors now signal
+INVALID-CHECKSUM-ERROR.  (Thanks to Nikolai Matiushev.)
+
+** improvements
+
+The uncompressed size stored in gzip data is now checked;
+INVALID-CHECKSUM-ERROR is signaled if it is wrong.  Gzip headers with a
+compression method other than deflate signal INVALID-GZIP-HEADER-ERROR.
+(Thanks to Nikolai Matiushev.)
+
+The length check for stored deflate blocks is stricter, so
+INVALID-STORED-BLOCK-LENGTH-ERROR may be signaled for data that was
+previously accepted.  The CONTINUE restart can be used to decompress such
+data anyway.  (Thanks to Nikolai Matiushev.)
+
+** new features
+
+Decompressing streams are now supported on ECL (thanks to Daniel
+Kochmański), Genera (thanks to lisp-m on Github), Clasp (thanks to
+Karsten Poeck), CL-Amiga (thanks to Manfred Bergmann), and Miser (thanks
+to Nikolai Matiushev).
+
+DECOMPRESS now accepts a list of octets as input when it is given a
+format.  This is meant for convenience, not for efficiency.
+
+Gzip data with an extra field in its header can now be decompressed; the
+extra field is skipped.  (Thanks to Nikolai Matiushev.)
+
+Bzip2 data with randomized blocks, as written by very old versions of
+bzip2, can now be decompressed.  (Thanks to Nikolai Matiushev.)
+
+The new condition DISTANCE-TOO-FAR-BACK-ERROR is signaled when deflate
+data refers to data before the start of the output.  The condition
+BZIP2-SMALL-DECOMPRESSION-UNIMPLEMENTED is now defined and exported.
+(Thanks to Nikolai Matiushev.)
+
 * Version 0.8, released 2013-01-14
 
 ** bug fixes
