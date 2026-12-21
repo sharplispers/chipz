@@ -448,7 +448,11 @@ call and fed one byte at a time."
   #+abcl
   (sys:run-program executable args
                    :output output-file :if-output-exists :supersede)
-  #-(or lispworks sbcl openmcl cmu clisp ecl clasp miser abcl)
+  #+dotcl
+  (dotcl:process-wait
+   (dotcl:launch-process executable args :input nil :error nil
+                         :output output-file :if-output-exists :supersede))
+  #-(or lispworks sbcl openmcl cmu clisp ecl clasp miser abcl dotcl)
   (error "run-external is not supported for this lisp implementation"))
 
 (defun compress-test-files (&optional (test-files-dir *default-test-files-dir*))
