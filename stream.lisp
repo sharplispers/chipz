@@ -26,6 +26,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "miser-gray"))
 
+#+dotcl
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (require "dotcl-gray"))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *binary-input-stream-class*
      #+lispworks 'stream:fundamental-binary-input-stream
@@ -38,6 +42,7 @@
      #+clasp 'gray:fundamental-binary-input-stream
      #+cl-amiga 'gray:fundamental-binary-input-stream
      #+miser 'miser-gray:fundamental-binary-input-stream
+     #+dotcl 'dotcl-gray:fundamental-binary-input-stream
      #+(or genera abcl) 'gray-streams:fundamental-binary-input-stream)
 
   (defvar *stream-read-byte-function*
@@ -51,6 +56,7 @@
      #+clasp 'gray:stream-read-byte
      #+cl-amiga 'gray:stream-read-byte
      #+miser 'miser-gray:stream-read-byte
+     #+dotcl 'dotcl-gray:stream-read-byte
      #+(or genera abcl) 'gray-streams:stream-read-byte)
 
   (defvar *stream-read-sequence-function*
@@ -68,6 +74,7 @@
      ;; READ-SEQUENCE below installs a real bulk decompress method.
      #+cl-amiga 'gray:stream-read-sequence
      #+miser 'miser-gray:stream-read-sequence
+     #+dotcl 'dotcl-gray:stream-read-sequence
      #+(or genera abcl) 'gray-streams:stream-read-sequence)
 
   ;; CL:LISTEN on a Gray stream calls this generic.  NIL where the
@@ -84,9 +91,10 @@
     #+clasp 'gray:stream-listen
     #+cl-amiga (find-symbol "STREAM-LISTEN" "GRAY")
     #+miser 'miser-gray:stream-listen
+    #+dotcl 'dotcl-gray:stream-listen
     #+(or genera abcl) 'gray-streams:stream-listen
     #-(or lispworks sbcl openmcl cmu allegro clisp ecl clasp cl-amiga miser
-          genera abcl)
+          dotcl genera abcl)
     nil)
 ) ; EVAL-WHEN
 
@@ -101,7 +109,7 @@
                 (let ((end (or end (length seq))))
                   ,@body)))))
 
-    #+(or cmu sbcl allegro ecl clasp genera miser abcl)
+    #+(or cmu sbcl allegro ecl clasp genera miser abcl dotcl)
     `(defmethod #.*stream-read-sequence-function* ((stream ,specializer) seq &optional (start 0) end)
        ,definition)
 
